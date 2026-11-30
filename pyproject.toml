@@ -54,6 +54,9 @@ experiments = [
     "seaborn>=0.13",
 ]
 
+[tool.setuptools.package-dir]
+swarm_core = "src/swarm_core"
+spectra_nav = "spectra_nav"
 
 [tool.setuptools.packages.find]
 where = ["src", "."]
