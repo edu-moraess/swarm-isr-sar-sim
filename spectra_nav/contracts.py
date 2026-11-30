@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 from math import isfinite
-from typing import TypeAlias
+from typing import ClassVar, TypeAlias
 
 SCHEMA_VERSION = "1.0"
 
@@ -230,7 +230,7 @@ class FaultScenario:
     schema_version: str = SCHEMA_VERSION
     data_origin: str = "synthetic"
 
-    ALLOWED_PERTURBATIONS = frozenset({
+    ALLOWED_PERTURBATIONS: ClassVar[frozenset[str]] = frozenset({
         "additive_noise",
         "measurement_dropout",
         "position_bias",
