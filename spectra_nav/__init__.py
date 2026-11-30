@@ -1,7 +1,7 @@
 """SPECTRA-NAV defensive simulation subsystem.
 
-D0 provides versioned immutable contracts only. No signal generation,
-transmission, mission integration, or runtime processing is implemented.
+L1 provides immutable contracts and deterministic synthetic waveform generation.
+No physical transmission, mission integration, or runtime RF processing is implemented.
 """
 
 from spectra_nav.config import SpectraNavConfig
@@ -17,6 +17,7 @@ from spectra_nav.contracts import (
     SignalFrame,
     SpectralObservation,
 )
+from spectra_nav.synthetic import SyntheticSignalConfig, SyntheticSignalGenerator
 
 __all__ = [
     "AgentSpectralReport",
@@ -30,4 +31,6 @@ __all__ = [
     "SignalFrame",
     "SpectraNavConfig",
     "SpectralObservation",
+    "SyntheticSignalConfig",
+    "SyntheticSignalGenerator",
 ]
