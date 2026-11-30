@@ -56,8 +56,10 @@ experiments = [
 
 
 [tool.setuptools.packages.find]
-where = ["src"]
-include = ["swarm_core*"]
+where = ["src", "."]
+include = ["swarm_core*", "spectra_nav*"]
+exclude = ["tests*", "scripts*", "docs*"]
+namespaces = false
 
 [tool.ruff]
 line-length = 100
@@ -68,7 +70,7 @@ select = ["E", "F", "I", "N", "UP", "B", "A", "C4", "SIM"]
 ignore = ["E501"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["swarm_core"]
+known-first-party = ["swarm_core", "spectra_nav"]
 
 [tool.ruff.format]
 quote-style = "double"
