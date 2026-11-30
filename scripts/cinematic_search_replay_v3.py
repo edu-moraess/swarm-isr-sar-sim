@@ -20,6 +20,7 @@ from matplotlib.animation import FFMpegWriter, FuncAnimation
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
 from swarm_core.config import load_full
+from swarm_core.drone import min_separation
 from swarm_core.mission import MissionLoop
 
 BG = "#030812"
@@ -99,14 +100,7 @@ def main():
             tracks[d.id]["xyz"].append(positions[d.id])
             tracks[d.id]["phase"].append(loop.fsm.phase.name)
             tracks[d.id]["battery"].append(float(d.battery_pct))
-        if len(positions) > 1:
-            pts = np.stack(list(positions.values()))
-            delta = pts[:, None, :2] - pts[None, :, :2]
-            dist = np.sqrt(np.sum(delta * delta, axis=2))
-            dist[dist == 0] = np.inf
-            separation = float(np.min(dist))
-        else:
-            separation = float("nan")
+        separation = float(min_separation(loop.drones))
         mission["t"].append(float(loop.clock.t))
         mission["phase"].append(loop.fsm.phase.name)
         mission["coverage"].append(float(loop._coverage_pct()))
