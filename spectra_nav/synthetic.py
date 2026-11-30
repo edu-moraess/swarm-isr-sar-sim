@@ -78,7 +78,7 @@ class SyntheticSignalGenerator:
         self._seed = seed
 
     def _rng_for(self, source_id: int, frame_index: int) -> Generator:
-        key = f"spectra-nav-synthetic-v1:{self._seed}:{source_id}:{frame_index}".encode("utf-8")
+        key = f"spectra-nav-synthetic-v1:{self._seed}:{source_id}:{frame_index}".encode()
         derived_seed = int.from_bytes(sha256(key).digest()[:16], byteorder="big", signed=False)
         return np.random.default_rng(derived_seed)
 
