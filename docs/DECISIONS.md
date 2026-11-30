@@ -133,3 +133,25 @@ Formato curto: Contexto → Decisão → Alternativas → Consequência.
 **Limites**: A rota ainda é gerada usando `World` como modelo ambiental global; esta etapa não cria mapas locais, não altera a geometria de cobertura, não implementa replanejamento online e não garante uma atribuição globalmente ótima. Se houver mais agentes do que waypoints, preserva-se o fallback legado, que pode atribuir o mesmo waypoint a mais de um agente. A dinâmica física continua seguindo waypoints com o estado verdadeiro do simulador.
 
 **Consequência**: A atribuição passa a depender de estimativas locais em vez da correspondência fixa ID→lane, com testes de determinismo, identidade, preservação de waypoints e fallback. A validação de missão deve comparar duas execuções com a mesma seed, verificar cobertura, conclusão, cadeia de eventos e métricas de rede; igualdade com hashes anteriores não é critério, pois a associação das lanes pode mudar o comportamento.
+
+
+## ADR-014 — Immutable Agent-Local Belief Snapshots
+
+**Status:** Accepted (implementation under validation)
+
+Each `GossipNode` exposes its current local belief through an immutable
+`BeliefSnapshot`. The snapshot contains the agent ID, caller-supplied
+simulation timestamp, a tuple of cell probabilities, and sorted contiguous
+application watermarks.
+
+`GossipSwarm.belief_snapshots()` provides a deterministic, ID-keyed read-only
+projection of all agent snapshots. The mutable `BeliefGrid` remains the
+internal computational representation.
+
+Bayesian batch application is delegated to `BeliefGrid.update_batch()` so
+that the canonical update implementation is not duplicated in Gossip.
+
+This change does not make `ObservationBatch` or `Observation` immutable,
+does not change network payload ownership, and does not establish a
+decentralized transport or consensus protocol. Gossip ordering, ACK,
+watermark, and retransmission behavior remain unchanged.

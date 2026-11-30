@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field
 
 from swarm_core.belief import BeliefGrid
+from swarm_core.contracts import BeliefSnapshot
 from swarm_core.messages import ObservationBatch
 from swarm_core.network import NetworkSim
 
@@ -19,15 +19,25 @@ class GossipNode:
     peer_watermarks: dict[int, dict[int, int]] = field(default_factory=dict)
     local_seq: int = 0
 
+    def belief_snapshot(self, timestamp_s: float) -> BeliefSnapshot:
+        """Return an immutable projection of this agent's local belief."""
+        probabilities = tuple(
+            float(value) for value in self.belief.probabilities()
+        )
+        watermarks = tuple(sorted(
+            (int(origin_id), int(sequence))
+            for origin_id, sequence in self.applied_hwm.items()
+        ))
+        return BeliefSnapshot(
+            source_id=self.drone_id,
+            timestamp_s=timestamp_s,
+            probabilities=probabilities,
+            applied_watermarks=watermarks,
+        )
+
     def _apply_one(self, batch: ObservationBatch) -> int:
-        for obs in batch.observations:
-            s, f = obs.sensitivity, obs.false_alarm
-            if obs.detected:
-                delta = 10.0 if f <= 0 else math.log(max(s, 1e-9) / max(f, 1e-9))
-            else:
-                delta = math.log(max(1.0 - s, 1e-9) / max(1.0 - f, 1e-9))
-            self.belief.log_odds[obs.cell_idx] += delta
-        return len(batch.observations)
+        """Delegate Bayesian fusion to the canonical BeliefGrid implementation."""
+        return self.belief.update_batch(batch)
 
     def _try_apply(self, origin: int) -> int:
         hwm = self.applied_hwm.get(origin, 0)
@@ -78,6 +88,13 @@ class GossipSwarm:
     nodes: dict[int, GossipNode]
     net: NetworkSim
     drone_ids: list[int]
+
+    def belief_snapshots(self, timestamp_s: float) -> dict[int, BeliefSnapshot]:
+        """Return immutable local belief snapshots, keyed by agent ID."""
+        return {
+            drone_id: self.nodes[drone_id].belief_snapshot(timestamp_s)
+            for drone_id in sorted(self.nodes)
+        }
 
     def publish(self, batch: ObservationBatch, t: float, pos: tuple[float, float] | None = None) -> None:
         self.nodes[batch.drone_id].ingest(batch)
