@@ -81,5 +81,5 @@ def test_planned_path_includes_safe_start_and_goal_connectors() -> None:
         forest.segment_is_clear(
             first, second, terrain_clearance_m=1.5, sample_spacing_m=0.25
         )
-        for first, second in zip(points, points[1:])
+        for first, second in zip(points, points[1:], strict=False)
     )
