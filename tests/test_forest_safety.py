@@ -1,7 +1,6 @@
 import numpy as np
 
-import swarm_core.mission as mission_module
-
+from swarm_core import mission as mission_module
 from swarm_core.config import MissionConfig, PerceptionConfig, SwarmConfig
 from swarm_core.environment3d import ForestEnvironment3D, TreeObstacle
 from swarm_core.messages import MissionPhase
