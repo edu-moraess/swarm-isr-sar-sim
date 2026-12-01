@@ -49,3 +49,19 @@ def test_invalid_geometry_inputs_are_rejected() -> None:
     forest = ForestEnvironment3D.generate(tree_count=0)
     with pytest.raises(ValueError):
         forest.collides(np.array([1.0, 2.0]))
+
+
+def test_generated_tree_trunk_is_anchored_to_local_terrain() -> None:
+    forest = ForestEnvironment3D.generate(seed=23, tree_count=8)
+    for tree in forest.trees:
+        assert tree.trunk_base_z_m == pytest.approx(
+            forest.terrain_height(tree.x_m, tree.y_m)
+        )
+
+
+def test_tree_trunk_uses_local_base_elevation() -> None:
+    tree = TreeObstacle(10.0, 10.0, 0.3, 8.0, 2.0, 10.0, trunk_base_z_m=5.0)
+    assert not tree.contains(np.array([10.0, 10.0, 4.5]))
+    assert tree.contains(np.array([10.0, 10.0, 5.5]))
+    assert tree.contains(np.array([10.0, 10.0, 12.5]))
+    assert not tree.contains(np.array([10.0, 10.0, 13.5]))
