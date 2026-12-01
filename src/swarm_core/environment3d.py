@@ -21,13 +21,16 @@ class TreeObstacle:
     trunk_height_m: float
     canopy_radius_m: float
     canopy_center_z_m: float
+    trunk_base_z_m: float = 0.0
 
     def contains(self, point_xyz_m: np.ndarray, clearance_m: float = 0.0) -> bool:
         x, y, z = (float(v) for v in point_xyz_m)
         radial_xy = float(np.hypot(x - self.x_m, y - self.y_m))
         trunk_hit = (
             radial_xy <= self.trunk_radius_m + clearance_m
-            and 0.0 <= z <= self.trunk_height_m + clearance_m
+            and self.trunk_base_z_m - clearance_m
+            <= z
+            <= self.trunk_base_z_m + self.trunk_height_m + clearance_m
         )
         canopy_distance = float(
             np.linalg.norm(
@@ -96,6 +99,7 @@ class ForestEnvironment3D:
                     trunk_height_m=trunk_h,
                     canopy_radius_m=canopy_r,
                     canopy_center_z_m=local_ground + trunk_h + canopy_r * 0.45,
+                    trunk_base_z_m=local_ground,
                 )
             )
         terrain = np.asarray(terrain, dtype=np.float64)
