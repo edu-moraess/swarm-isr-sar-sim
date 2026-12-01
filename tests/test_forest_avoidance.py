@@ -18,8 +18,11 @@ def test_planner_routes_around_tree_canopy() -> None:
     base = ForestEnvironment3D.generate(tree_count=0)
     tree = TreeObstacle(50.0, 50.0, 0.4, 18.0, 5.0, 22.0)
     forest = ForestEnvironment3D(
-        base.origin_xy_m, base.size_xy_m, base.resolution_m,
-        base.terrain_z_m, (tree,),
+        base.origin_xy_m,
+        base.size_xy_m,
+        base.resolution_m,
+        base.terrain_z_m,
+        (tree,),
     )
     start = np.array([30.0, 50.0, 22.0])
     goal = np.array([70.0, 50.0, 22.0])
