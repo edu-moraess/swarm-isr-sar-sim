@@ -76,6 +76,7 @@ class ForestEnvironment3D:
             2.8 * np.sin(xx / 31.0) * np.cos(yy / 27.0)
             + 1.2 * np.sin((xx + yy) / 48.0)
         )
+
         def local_ground_height(x_m: float, y_m: float) -> float:
             gx = x_m / size_xy_m[0] * (nx - 1)
             gy = y_m / size_xy_m[1] * (ny - 1)
