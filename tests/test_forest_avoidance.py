@@ -78,8 +78,6 @@ def test_planned_path_includes_safe_start_and_goal_connectors() -> None:
     points = [start] + path
     assert np.array_equal(path[-1], goal)
     assert all(
-        forest.segment_is_clear(
-            first, second, terrain_clearance_m=1.5, sample_spacing_m=0.25
-        )
+        forest.segment_is_clear(first, second, terrain_clearance_m=1.5, sample_spacing_m=0.25)
         for first, second in zip(points, points[1:], strict=False)
     )
