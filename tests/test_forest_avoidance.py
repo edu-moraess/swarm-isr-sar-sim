@@ -28,7 +28,7 @@ def test_planner_routes_around_tree_canopy() -> None:
     assert len(path) > 1
     assert all(
         forest.segment_is_clear(a, b, terrain_clearance_m=1.5, sample_spacing_m=0.25)
-        for a, b in zip(points, points[1:])
+        for a, b in zip(points, points[1:], strict=False)
     )
     assert any(abs(float(point[1]) - 50.0) > 5.0 or point[2] > 28.0 for point in path)
 
@@ -53,7 +53,7 @@ def test_planner_is_deterministic() -> None:
     first = plan_forest_path(forest, start, goal)
     second = plan_forest_path(forest, start, goal)
     assert len(first) == len(second)
-    assert all(np.array_equal(a, b) for a, b in zip(first, second))
+    assert all(np.array_equal(a, b) for a, b in zip(first, second, strict=True))
 
 
 def test_planned_path_includes_safe_start_and_goal_connectors() -> None:
