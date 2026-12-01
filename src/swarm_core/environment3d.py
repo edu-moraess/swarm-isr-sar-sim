@@ -21,13 +21,16 @@ class TreeObstacle:
     trunk_height_m: float
     canopy_radius_m: float
     canopy_center_z_m: float
+    trunk_base_z_m: float = 0.0
 
     def contains(self, point_xyz_m: np.ndarray, clearance_m: float = 0.0) -> bool:
         x, y, z = (float(v) for v in point_xyz_m)
         radial_xy = float(np.hypot(x - self.x_m, y - self.y_m))
         trunk_hit = (
             radial_xy <= self.trunk_radius_m + clearance_m
-            and 0.0 <= z <= self.trunk_height_m + clearance_m
+            and self.trunk_base_z_m - clearance_m
+            <= z
+            <= self.trunk_base_z_m + self.trunk_height_m + clearance_m
         )
         canopy_distance = float(
             np.linalg.norm(
@@ -73,6 +76,18 @@ class ForestEnvironment3D:
             2.8 * np.sin(xx / 31.0) * np.cos(yy / 27.0)
             + 1.2 * np.sin((xx + yy) / 48.0)
         )
+
+        def local_ground_height(x_m: float, y_m: float) -> float:
+            gx = x_m / size_xy_m[0] * (nx - 1)
+            gy = y_m / size_xy_m[1] * (ny - 1)
+            x0, y0 = int(np.floor(gx)), int(np.floor(gy))
+            x1, y1 = min(x0 + 1, nx - 1), min(y0 + 1, ny - 1)
+            tx, ty = gx - x0, gy - y0
+            return float(
+                (1 - ty) * ((1 - tx) * terrain[y0, x0] + tx * terrain[y0, x1])
+                + ty * ((1 - tx) * terrain[y1, x0] + tx * terrain[y1, x1])
+            )
+
         rng = default_rng(seed)
         trees: list[TreeObstacle] = []
         margin = 5.0
@@ -81,10 +96,7 @@ class ForestEnvironment3D:
             y = float(rng.uniform(margin, max(margin, size_xy_m[1] - margin)))
             ox, oy = origin_xy_m
             x_world, y_world = ox + x, oy + y
-            local_ground = float(
-                2.8 * np.sin(x / 31.0) * np.cos(y / 27.0)
-                + 1.2 * np.sin((x + y) / 48.0)
-            )
+            local_ground = local_ground_height(x, y)
             is_emergent = bool(rng.random() < emergent_fraction)
             trunk_h = float(rng.uniform(22.0, 32.0) if is_emergent else rng.uniform(5.0, 16.0))
             canopy_r = float(rng.uniform(2.0, 4.5))
@@ -96,6 +108,7 @@ class ForestEnvironment3D:
                     trunk_height_m=trunk_h,
                     canopy_radius_m=canopy_r,
                     canopy_center_z_m=local_ground + trunk_h + canopy_r * 0.45,
+                    trunk_base_z_m=local_ground,
                 )
             )
         terrain = np.asarray(terrain, dtype=np.float64)

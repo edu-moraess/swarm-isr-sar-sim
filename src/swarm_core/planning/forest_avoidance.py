@@ -40,10 +40,11 @@ def plan_forest_path(
     if environment.collides(goal, vehicle_radius_m=vehicle_radius_m,
                             terrain_clearance_m=terrain_clearance_m):
         raise ValueError("goal position is obstructed")
+    sample_spacing_m = min(0.25, grid_resolution_m / 2.0)
     if environment.segment_is_clear(
         start, goal, vehicle_radius_m=vehicle_radius_m,
         terrain_clearance_m=terrain_clearance_m,
-        sample_spacing_m=min(1.0, grid_resolution_m / 2.0),
+        sample_spacing_m=sample_spacing_m,
     ):
         return [goal.copy()]
 
@@ -52,7 +53,6 @@ def plan_forest_path(
     z_min = max(float(np.min(environment.terrain_z_m)) + terrain_clearance_m, 0.0)
     z_max = max(float(np.max(environment.terrain_z_m)) + 48.0, float(start[2]), float(goal[2]))
     origin = np.array([ox, oy, z_min], dtype=np.float64)
-    limits = np.array([sx, sy, z_max - z_min], dtype=np.float64)
 
     def to_node(point: np.ndarray) -> tuple[int, int, int]:
         return tuple(np.rint((point - origin) / grid_resolution_m).astype(int))
@@ -61,6 +61,40 @@ def plan_forest_path(
         return origin + np.asarray(node, dtype=np.float64) * grid_resolution_m
 
     start_node, goal_node = to_node(start), to_node(goal)
+
+    def within_search_bounds(point: np.ndarray) -> bool:
+        return (
+            ox <= point[0] <= ox + sx
+            and oy <= point[1] <= oy + sy
+            and z_min <= point[2] <= z_max
+        )
+
+    start_node_world = to_world(start_node)
+    goal_node_world = to_world(goal_node)
+    if not within_search_bounds(start_node_world) or not within_search_bounds(goal_node_world):
+        raise ValueError("start or goal cannot be represented inside the planning grid")
+    if environment.collides(
+        start_node_world,
+        vehicle_radius_m=vehicle_radius_m,
+        terrain_clearance_m=terrain_clearance_m,
+    ) or environment.collides(
+        goal_node_world,
+        vehicle_radius_m=vehicle_radius_m,
+        terrain_clearance_m=terrain_clearance_m,
+    ):
+        raise ValueError("start or goal grid node is obstructed")
+    if not environment.segment_is_clear(
+        start, start_node_world,
+        vehicle_radius_m=vehicle_radius_m,
+        terrain_clearance_m=terrain_clearance_m,
+        sample_spacing_m=sample_spacing_m,
+    ) or not environment.segment_is_clear(
+        goal_node_world, goal,
+        vehicle_radius_m=vehicle_radius_m,
+        terrain_clearance_m=terrain_clearance_m,
+        sample_spacing_m=sample_spacing_m,
+    ):
+        raise ValueError("start or goal grid connector is obstructed")
     offsets = [
         (dx, dy, dz)
         for dx in (-1, 0, 1)
@@ -96,7 +130,7 @@ def plan_forest_path(
             if not environment.segment_is_clear(
                 current_world, candidate, vehicle_radius_m=vehicle_radius_m,
                 terrain_clearance_m=terrain_clearance_m,
-                sample_spacing_m=min(1.0, grid_resolution_m / 2.0),
+                sample_spacing_m=sample_spacing_m,
             ):
                 continue
             step_cost = float(np.linalg.norm(np.asarray(offset, dtype=float)))
@@ -118,7 +152,17 @@ def plan_forest_path(
         nodes.append(cursor)
         cursor = came_from[cursor]
     nodes.reverse()
-    raw = [start.copy()] + [to_world(node) for node in nodes[1:-1]] + [goal.copy()]
+    raw = [start.copy()] + [to_world(node) for node in nodes] + [goal.copy()]
+
+    for segment_start, segment_end in zip(raw, raw[1:]):
+        if not environment.segment_is_clear(
+            segment_start,
+            segment_end,
+            vehicle_radius_m=vehicle_radius_m,
+            terrain_clearance_m=terrain_clearance_m,
+            sample_spacing_m=sample_spacing_m,
+        ):
+            raise RuntimeError("A* path contains an obstructed endpoint connector")
 
     # Greedy string-pulling; every retained segment is checked against the same
     # geometry used by the planner and the future renderer.
@@ -129,7 +173,7 @@ def plan_forest_path(
         while candidate > anchor + 1 and not environment.segment_is_clear(
             raw[anchor], raw[candidate], vehicle_radius_m=vehicle_radius_m,
             terrain_clearance_m=terrain_clearance_m,
-            sample_spacing_m=min(1.0, grid_resolution_m / 2.0),
+            sample_spacing_m=sample_spacing_m,
         ):
             candidate -= 1
         smoothed.append(raw[candidate])
