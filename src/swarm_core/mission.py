@@ -32,6 +32,7 @@ from swarm_core.planning.agent_assignment import assign_route_lanes
 from swarm_core.planning.boustrophedon import boustrophedon_waypoints
 from swarm_core.planning.forest_avoidance import plan_forest_path
 from swarm_core.rng import RNGManager
+from swarm_core.safety import ForestSafetyMonitor
 from swarm_core.sensors import sense
 from swarm_core.telemetry import AgentTelemetryAdapter
 from swarm_core.world import World, build_world
@@ -53,6 +54,7 @@ class MissionRunResult:
     event_chain_valid: bool
     network_send_count: int
     network_drop_count: int
+    forest_safety_violation_count: int = 0
 
     @property
     def completed(self) -> bool:
@@ -88,6 +90,17 @@ class MissionLoop:
         self.swarm_config = swarm
         self.perception_config = perception
         self.forest_environment = forest_environment
+        self.forest_safety_monitor = (
+            ForestSafetyMonitor(
+                forest_environment,
+                vehicle_radius_m=0.6,
+                terrain_clearance_m=1.5,
+                sample_spacing_m=0.25,
+            )
+            if forest_environment is not None
+            else None
+        )
+        self.forest_safety_violation_count = 0
         self.network_config = network or NetworkConfig()
         self.network_profile = network_profile
         if network_profile not in self.network_config.profiles:
@@ -236,8 +249,12 @@ class MissionLoop:
                         vehicle_radius_m=0.6,
                         terrain_clearance_m=1.5,
                     )
+                    if not detour:
+                        raise RuntimeError(
+                            f"Forest planner returned an empty path for drone {drone.id}"
+                        )
                     safe_points.extend(detour)
-                    cursor = target
+                    cursor = detour[-1].copy()
                 points = safe_points
             self._assign_waypoints(drone, points)
         self.events.emit(
@@ -319,6 +336,12 @@ class MissionLoop:
             return self.result()
 
         t = self.clock.tick()
+        monitor_positions = (
+            {drone.id: drone.position.copy() for drone in self.drones}
+            if self.forest_safety_monitor is not None
+            and self.fsm.phase == MissionPhase.SEARCH
+            else {}
+        )
         self.world.update_wind(self.clock.dt)
         landing_phase = self.fsm.phase == MissionPhase.LAND
         for index, drone in enumerate(self.drones):
@@ -334,6 +357,22 @@ class MissionLoop:
                 arrival_speed_mps=0.15 if landing_phase else 0.25,
                 braking=landing_phase,
             )
+
+        if self.forest_safety_monitor is not None and monitor_positions:
+            for drone in self.drones:
+                previous = monitor_positions[drone.id]
+                current = drone.position.copy()
+                if not self.forest_safety_monitor.segment_is_safe(previous, current):
+                    self.forest_safety_violation_count += 1
+                    self.events.emit(
+                        t,
+                        "forest_safety_violation",
+                        drone_id=drone.id,
+                        start_xyz_m=[float(value) for value in previous],
+                        end_xyz_m=[float(value) for value in current],
+                        sample_spacing_m=self.forest_safety_monitor.sample_spacing_m,
+                        reason="sampled_obstacle_or_terrain_intersection",
+                    )
 
         self._capture_agent_local_states()
 
@@ -399,6 +438,7 @@ class MissionLoop:
             event_chain_valid=self.events.verify_chain(),
             network_send_count=self.network.send_count,
             network_drop_count=self.network.drop_count,
+            forest_safety_violation_count=self.forest_safety_violation_count,
         )
 
     def run(self, max_steps: int | None = None) -> MissionRunResult:
