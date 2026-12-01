@@ -76,17 +76,18 @@ class ForestEnvironment3D:
         for _ in range(tree_count):
             x = float(rng.uniform(margin, max(margin, size_xy_m[0] - margin)))
             y = float(rng.uniform(margin, max(margin, size_xy_m[1] - margin)))
+            ox, oy = origin_xy_m
+            x_world, y_world = ox + x, oy + y
             local_ground = float(
-                np.interp(y, ys, terrain[:, 0])
-                if False else 2.8 * np.sin(x / 31.0) * np.cos(y / 27.0)
+                2.8 * np.sin(x / 31.0) * np.cos(y / 27.0)
                 + 1.2 * np.sin((x + y) / 48.0)
             )
             trunk_h = float(rng.uniform(5.0, 16.0))
             canopy_r = float(rng.uniform(2.0, 4.5))
             trees.append(
                 TreeObstacle(
-                    x_m=x,
-                    y_m=y,
+                    x_m=x_world,
+                    y_m=y_world,
                     trunk_radius_m=float(rng.uniform(0.18, 0.42)),
                     trunk_height_m=trunk_h,
                     canopy_radius_m=canopy_r,
