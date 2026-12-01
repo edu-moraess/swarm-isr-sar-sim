@@ -58,7 +58,7 @@ class MissionRunResult:
 
     @property
     def completed(self) -> bool:
-        return self.phase == MissionPhase.COMPLETE
+        return self.phase == MissionPhase.COMPLETE and self.forest_safety_violation_count == 0
 
 
 class MissionLoop:
@@ -101,6 +101,7 @@ class MissionLoop:
             else None
         )
         self.forest_safety_violation_count = 0
+        self._safety_failed = False
         self.network_config = network or NetworkConfig()
         self.network_profile = network_profile
         if network_profile not in self.network_config.profiles:
@@ -138,7 +139,7 @@ class MissionLoop:
 
     @property
     def finished(self) -> bool:
-        return self.fsm.phase == MissionPhase.COMPLETE
+        return self.fsm.phase == MissionPhase.COMPLETE or self._safety_failed
 
     def _capture_agent_local_states(self) -> None:
         """Capture agent-facing snapshots from reported telemetry only."""
@@ -175,8 +176,12 @@ class MissionLoop:
         bx, by = self.mission_config.base[:2]
         min_x = self.world.origin.x + 0.5
         min_y = self.world.origin.y + 0.5
-        max_x = self.world.origin.x + self.mission_config.area.size_m[0] - (cols - 1) * spacing - 0.5
-        max_y = self.world.origin.y + self.mission_config.area.size_m[1] - (rows - 1) * spacing - 0.5
+        max_x = (
+            self.world.origin.x + self.mission_config.area.size_m[0] - (cols - 1) * spacing - 0.5
+        )
+        max_y = (
+            self.world.origin.y + self.mission_config.area.size_m[1] - (rows - 1) * spacing - 0.5
+        )
         anchor_x = min(max(float(bx), min_x), max_x)
         anchor_y = min(max(float(by), min_y), max_y)
         positions: dict[int, np.ndarray] = {}
@@ -338,12 +343,21 @@ class MissionLoop:
         t = self.clock.tick()
         monitor_positions = (
             {drone.id: drone.position.copy() for drone in self.drones}
-            if self.forest_safety_monitor is not None
-            and self.fsm.phase == MissionPhase.SEARCH
+            if self.forest_safety_monitor is not None and self.fsm.phase == MissionPhase.SEARCH
             else {}
         )
         self.world.update_wind(self.clock.dt)
         landing_phase = self.fsm.phase == MissionPhase.LAND
+        forest_search_phase = (
+            self.forest_environment is not None and self.fsm.phase == MissionPhase.SEARCH
+        )
+        if landing_phase:
+            waypoint_tolerance_m = 0.20
+        elif forest_search_phase:
+            waypoint_tolerance_m = 0.25
+        else:
+            waypoint_tolerance_m = 1.5
+
         for index, drone in enumerate(self.drones):
             step_drone(
                 drone,
@@ -353,9 +367,9 @@ class MissionLoop:
                 self.world,
                 self.perception_config.gps_sigma_m,
                 self.dynamics_rngs[index],
-                tol=0.20 if landing_phase else 1.5,
+                tol=waypoint_tolerance_m,
                 arrival_speed_mps=0.15 if landing_phase else 0.25,
-                braking=landing_phase,
+                braking=landing_phase or forest_search_phase,
             )
 
         if self.forest_safety_monitor is not None and monitor_positions:
@@ -373,6 +387,25 @@ class MissionLoop:
                         sample_spacing_m=self.forest_safety_monitor.sample_spacing_m,
                         reason="sampled_obstacle_or_terrain_intersection",
                     )
+
+        if self.forest_safety_violation_count > 0:
+            self._safety_failed = True
+            self._completion_reason = "forest_safety_violation"
+            self.events.emit(
+                t,
+                "mission_stopped",
+                reason=self._completion_reason,
+                phase=self.fsm.phase.name,
+                forest_safety_violation_count=self.forest_safety_violation_count,
+            )
+            self.events.emit(
+                t,
+                "tick",
+                step=self.clock.step,
+                phase=self.fsm.phase.name,
+                observed_cells=len(self.observed_cells),
+            )
+            return self.result()
 
         self._capture_agent_local_states()
 

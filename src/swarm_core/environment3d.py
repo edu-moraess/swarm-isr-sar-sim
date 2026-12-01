@@ -3,6 +3,7 @@
 This module is a geometry layer only: it does not move drones or claim that
 the current MissionLoop already performs obstacle avoidance.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -33,9 +34,7 @@ class TreeObstacle:
             <= self.trunk_base_z_m + self.trunk_height_m + clearance_m
         )
         canopy_distance = float(
-            np.linalg.norm(
-                np.array([x - self.x_m, y - self.y_m, z - self.canopy_center_z_m])
-            )
+            np.linalg.norm(np.array([x - self.x_m, y - self.y_m, z - self.canopy_center_z_m]))
         )
         canopy_hit = canopy_distance <= self.canopy_radius_m + clearance_m
         return trunk_hit or canopy_hit
@@ -72,10 +71,7 @@ class ForestEnvironment3D:
         ys = np.linspace(0.0, size_xy_m[1], ny)
         xx, yy = np.meshgrid(xs, ys, indexing="xy")
         # Smooth, deterministic terrain; the visualizer can render this exact mesh.
-        terrain = (
-            2.8 * np.sin(xx / 31.0) * np.cos(yy / 27.0)
-            + 1.2 * np.sin((xx + yy) / 48.0)
-        )
+        terrain = 2.8 * np.sin(xx / 31.0) * np.cos(yy / 27.0) + 1.2 * np.sin((xx + yy) / 48.0)
 
         def local_ground_height(x_m: float, y_m: float) -> float:
             gx = x_m / size_xy_m[0] * (nx - 1)
@@ -130,10 +126,7 @@ class ForestEnvironment3D:
         z10 = self.terrain_z_m[y0, x1]
         z01 = self.terrain_z_m[y1, x0]
         z11 = self.terrain_z_m[y1, x1]
-        return float(
-            (1 - ty) * ((1 - tx) * z00 + tx * z10)
-            + ty * ((1 - tx) * z01 + tx * z11)
-        )
+        return float((1 - ty) * ((1 - tx) * z00 + tx * z10) + ty * ((1 - tx) * z01 + tx * z11))
 
     def collides(
         self,

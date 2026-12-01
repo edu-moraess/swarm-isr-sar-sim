@@ -54,9 +54,7 @@ def test_invalid_geometry_inputs_are_rejected() -> None:
 def test_generated_tree_trunk_is_anchored_to_local_terrain() -> None:
     forest = ForestEnvironment3D.generate(seed=23, tree_count=8)
     for tree in forest.trees:
-        assert tree.trunk_base_z_m == pytest.approx(
-            forest.terrain_height(tree.x_m, tree.y_m)
-        )
+        assert tree.trunk_base_z_m == pytest.approx(forest.terrain_height(tree.x_m, tree.y_m))
 
 
 def test_tree_trunk_uses_local_base_elevation() -> None:
