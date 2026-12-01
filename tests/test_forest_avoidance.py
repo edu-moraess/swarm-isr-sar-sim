@@ -48,8 +48,11 @@ def test_planner_is_deterministic() -> None:
     base = ForestEnvironment3D.generate(tree_count=0)
     tree = TreeObstacle(50.0, 50.0, 0.4, 18.0, 5.0, 22.0)
     forest = ForestEnvironment3D(
-        base.origin_xy_m, base.size_xy_m, base.resolution_m,
-        base.terrain_z_m, (tree,),
+        base.origin_xy_m,
+        base.size_xy_m,
+        base.resolution_m,
+        base.terrain_z_m,
+        (tree,),
     )
     start = np.array([30.0, 50.0, 22.0])
     goal = np.array([70.0, 50.0, 22.0])
@@ -63,8 +66,11 @@ def test_planned_path_includes_safe_start_and_goal_connectors() -> None:
     base = ForestEnvironment3D.generate(tree_count=0)
     tree = TreeObstacle(50.0, 50.0, 0.4, 18.0, 5.0, 22.0)
     forest = ForestEnvironment3D(
-        base.origin_xy_m, base.size_xy_m, base.resolution_m,
-        base.terrain_z_m, (tree,),
+        base.origin_xy_m,
+        base.size_xy_m,
+        base.resolution_m,
+        base.terrain_z_m,
+        (tree,),
     )
     start = np.array([30.3, 50.2, 22.3])
     goal = np.array([70.4, 50.1, 22.2])
