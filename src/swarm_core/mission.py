@@ -352,6 +352,13 @@ class MissionLoop:
             self.forest_environment is not None
             and self.fsm.phase == MissionPhase.SEARCH
         )
+        if landing_phase:
+            waypoint_tolerance_m = 0.20
+        elif forest_search_phase:
+            waypoint_tolerance_m = 0.25
+        else:
+            waypoint_tolerance_m = 1.5
+
         for index, drone in enumerate(self.drones):
             step_drone(
                 drone,
@@ -361,11 +368,7 @@ class MissionLoop:
                 self.world,
                 self.perception_config.gps_sigma_m,
                 self.dynamics_rngs[index],
-                tol=(
-                    0.20
-                    if landing_phase
-                    else 0.25 if forest_search_phase else 1.5
-                ),
+                tol=waypoint_tolerance_m,
                 arrival_speed_mps=0.15 if landing_phase else 0.25,
                 braking=landing_phase or forest_search_phase,
             )
