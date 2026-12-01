@@ -58,10 +58,7 @@ class MissionRunResult:
 
     @property
     def completed(self) -> bool:
-        return (
-            self.phase == MissionPhase.COMPLETE
-            and self.forest_safety_violation_count == 0
-        )
+        return self.phase == MissionPhase.COMPLETE and self.forest_safety_violation_count == 0
 
 
 class MissionLoop:
@@ -180,16 +177,10 @@ class MissionLoop:
         min_x = self.world.origin.x + 0.5
         min_y = self.world.origin.y + 0.5
         max_x = (
-            self.world.origin.x
-            + self.mission_config.area.size_m[0]
-            - (cols - 1) * spacing
-            - 0.5
+            self.world.origin.x + self.mission_config.area.size_m[0] - (cols - 1) * spacing - 0.5
         )
         max_y = (
-            self.world.origin.y
-            + self.mission_config.area.size_m[1]
-            - (rows - 1) * spacing
-            - 0.5
+            self.world.origin.y + self.mission_config.area.size_m[1] - (rows - 1) * spacing - 0.5
         )
         anchor_x = min(max(float(bx), min_x), max_x)
         anchor_y = min(max(float(by), min_y), max_y)
@@ -358,8 +349,7 @@ class MissionLoop:
         self.world.update_wind(self.clock.dt)
         landing_phase = self.fsm.phase == MissionPhase.LAND
         forest_search_phase = (
-            self.forest_environment is not None
-            and self.fsm.phase == MissionPhase.SEARCH
+            self.forest_environment is not None and self.fsm.phase == MissionPhase.SEARCH
         )
         if landing_phase:
             waypoint_tolerance_m = 0.20
