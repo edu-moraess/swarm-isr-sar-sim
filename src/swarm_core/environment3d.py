@@ -3,6 +3,7 @@
 This module is a geometry layer only: it does not move drones or claim that
 the current MissionLoop already performs obstacle avoidance.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
