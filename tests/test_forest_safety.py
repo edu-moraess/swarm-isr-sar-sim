@@ -1,10 +1,10 @@
 import numpy as np
 
-from swarm_core.environment3d import ForestEnvironment3D, TreeObstacle
-from swarm_core.safety import ForestSafetyMonitor
 from swarm_core.config import MissionConfig, PerceptionConfig, SwarmConfig
+from swarm_core.environment3d import ForestEnvironment3D, TreeObstacle
 from swarm_core.messages import MissionPhase
 from swarm_core.mission import MissionLoop
+from swarm_core.safety import ForestSafetyMonitor
 
 
 def test_monitor_detects_obstacle_crossed_between_clear_endpoints() -> None:
