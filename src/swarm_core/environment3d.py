@@ -57,9 +57,12 @@ class ForestEnvironment3D:
         resolution_m: float = 2.0,
         seed: int = 42,
         tree_count: int = 240,
+        emergent_fraction: float = 0.08,
     ) -> ForestEnvironment3D:
         if resolution_m <= 0 or min(size_xy_m) <= 0 or tree_count < 0:
             raise ValueError("resolution, area dimensions and tree count must be valid")
+        if not 0.0 <= emergent_fraction <= 1.0:
+            raise ValueError("emergent_fraction must be in [0, 1]")
         nx = int(np.floor(size_xy_m[0] / resolution_m)) + 1
         ny = int(np.floor(size_xy_m[1] / resolution_m)) + 1
         xs = np.linspace(0.0, size_xy_m[0], nx)
@@ -82,7 +85,8 @@ class ForestEnvironment3D:
                 2.8 * np.sin(x / 31.0) * np.cos(y / 27.0)
                 + 1.2 * np.sin((x + y) / 48.0)
             )
-            trunk_h = float(rng.uniform(5.0, 16.0))
+            is_emergent = bool(rng.random() < emergent_fraction)
+            trunk_h = float(rng.uniform(22.0, 32.0) if is_emergent else rng.uniform(5.0, 16.0))
             canopy_r = float(rng.uniform(2.0, 4.5))
             trees.append(
                 TreeObstacle(
