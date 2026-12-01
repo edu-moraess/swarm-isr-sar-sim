@@ -40,6 +40,7 @@ def plan_forest_path(
     if environment.collides(goal, vehicle_radius_m=vehicle_radius_m,
                             terrain_clearance_m=terrain_clearance_m):
         raise ValueError("goal position is obstructed")
+    sample_spacing_m = min(0.25, grid_resolution_m / 2.0)
     if environment.segment_is_clear(
         start, goal, vehicle_radius_m=vehicle_radius_m,
         terrain_clearance_m=terrain_clearance_m,
@@ -52,8 +53,6 @@ def plan_forest_path(
     z_min = max(float(np.min(environment.terrain_z_m)) + terrain_clearance_m, 0.0)
     z_max = max(float(np.max(environment.terrain_z_m)) + 48.0, float(start[2]), float(goal[2]))
     origin = np.array([ox, oy, z_min], dtype=np.float64)
-    limits = np.array([sx, sy, z_max - z_min], dtype=np.float64)
-
     def to_node(point: np.ndarray) -> tuple[int, int, int]:
         return tuple(np.rint((point - origin) / grid_resolution_m).astype(int))
 
@@ -61,7 +60,6 @@ def plan_forest_path(
         return origin + np.asarray(node, dtype=np.float64) * grid_resolution_m
 
     start_node, goal_node = to_node(start), to_node(goal)
-    sample_spacing_m = min(0.25, grid_resolution_m / 2.0)
 
     def within_search_bounds(point: np.ndarray) -> bool:
         return (
