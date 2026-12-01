@@ -84,14 +84,15 @@ def plan_forest_path(
             and z_min <= point[2] <= z_max
         )
 
+    start_node = to_node(start)
+    goal_node = to_node(goal)
+
     def heuristic(node: Node) -> float:
         delta = np.asarray(node, dtype=np.float64) - np.asarray(
             goal_node, dtype=np.float64
         )
         return float(np.linalg.norm(delta))
 
-    start_node = to_node(start)
-    goal_node = to_node(goal)
     start_node_world = to_world(start_node)
     goal_node_world = to_world(goal_node)
 
