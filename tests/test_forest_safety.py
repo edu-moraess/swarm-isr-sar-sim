@@ -1,5 +1,7 @@
 import numpy as np
 
+import swarm_core.mission as mission_module
+
 from swarm_core.config import MissionConfig, PerceptionConfig, SwarmConfig
 from swarm_core.environment3d import ForestEnvironment3D, TreeObstacle
 from swarm_core.messages import MissionPhase
@@ -38,8 +40,11 @@ def test_mission_loop_logs_passive_search_segment_violation(monkeypatch) -> None
     ground = base.terrain_height(50.0, 50.0)
     tree = TreeObstacle(50.0, 50.0, 0.4, 18.0, 5.0, 22.0, trunk_base_z_m=ground)
     forest = ForestEnvironment3D(
-        base.origin_xy_m, base.size_xy_m, base.resolution_m,
-        base.terrain_z_m, (tree,),
+        base.origin_xy_m,
+        base.size_xy_m,
+        base.resolution_m,
+        base.terrain_z_m,
+        (tree,),
     )
     loop = MissionLoop(
         MissionConfig(),
