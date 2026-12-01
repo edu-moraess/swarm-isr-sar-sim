@@ -1,4 +1,5 @@
 """Passive runtime monitoring for simulated forest-flight segments."""
+
 from __future__ import annotations
 
 import numpy as np
