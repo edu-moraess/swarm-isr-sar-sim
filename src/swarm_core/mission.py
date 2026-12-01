@@ -58,7 +58,10 @@ class MissionRunResult:
 
     @property
     def completed(self) -> bool:
-        return self.phase == MissionPhase.COMPLETE
+        return (
+            self.phase == MissionPhase.COMPLETE
+            and self.forest_safety_violation_count == 0
+        )
 
 
 class MissionLoop:
@@ -101,6 +104,7 @@ class MissionLoop:
             else None
         )
         self.forest_safety_violation_count = 0
+        self._safety_failed = False
         self.network_config = network or NetworkConfig()
         self.network_profile = network_profile
         if network_profile not in self.network_config.profiles:
@@ -138,7 +142,7 @@ class MissionLoop:
 
     @property
     def finished(self) -> bool:
-        return self.fsm.phase == MissionPhase.COMPLETE
+        return self.fsm.phase == MissionPhase.COMPLETE or self._safety_failed
 
     def _capture_agent_local_states(self) -> None:
         """Capture agent-facing snapshots from reported telemetry only."""
@@ -344,6 +348,10 @@ class MissionLoop:
         )
         self.world.update_wind(self.clock.dt)
         landing_phase = self.fsm.phase == MissionPhase.LAND
+        forest_search_phase = (
+            self.forest_environment is not None
+            and self.fsm.phase == MissionPhase.SEARCH
+        )
         for index, drone in enumerate(self.drones):
             step_drone(
                 drone,
@@ -353,9 +361,13 @@ class MissionLoop:
                 self.world,
                 self.perception_config.gps_sigma_m,
                 self.dynamics_rngs[index],
-                tol=0.20 if landing_phase else 1.5,
+                tol=(
+                    0.20
+                    if landing_phase
+                    else 0.25 if forest_search_phase else 1.5
+                ),
                 arrival_speed_mps=0.15 if landing_phase else 0.25,
-                braking=landing_phase,
+                braking=landing_phase or forest_search_phase,
             )
 
         if self.forest_safety_monitor is not None and monitor_positions:
@@ -373,6 +385,25 @@ class MissionLoop:
                         sample_spacing_m=self.forest_safety_monitor.sample_spacing_m,
                         reason="sampled_obstacle_or_terrain_intersection",
                     )
+
+        if self.forest_safety_violation_count > 0:
+            self._safety_failed = True
+            self._completion_reason = "forest_safety_violation"
+            self.events.emit(
+                t,
+                "mission_stopped",
+                reason=self._completion_reason,
+                phase=self.fsm.phase.name,
+                forest_safety_violation_count=self.forest_safety_violation_count,
+            )
+            self.events.emit(
+                t,
+                "tick",
+                step=self.clock.step,
+                phase=self.fsm.phase.name,
+                observed_cells=len(self.observed_cells),
+            )
+            return self.result()
 
         self._capture_agent_local_states()
 
