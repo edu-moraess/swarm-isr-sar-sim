@@ -79,8 +79,7 @@ def test_mission_loop_logs_passive_search_segment_violation(monkeypatch) -> None
     assert loop.finished
     assert any(event.kind == "forest_safety_violation" for event in loop.events.events)
     assert any(
-        event.kind == "mission_stopped"
-        and event.payload.get("reason") == "forest_safety_violation"
+        event.kind == "mission_stopped" and event.payload.get("reason") == "forest_safety_violation"
         for event in loop.events.events
     )
     stopped_step = result.steps
