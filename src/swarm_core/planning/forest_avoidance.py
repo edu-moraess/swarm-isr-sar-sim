@@ -1,4 +1,5 @@
 """Deterministic 3D A* path planning around synthetic forest obstacles."""
+
 from __future__ import annotations
 
 import heapq
