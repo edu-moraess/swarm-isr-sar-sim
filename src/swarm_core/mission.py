@@ -179,8 +179,18 @@ class MissionLoop:
         bx, by = self.mission_config.base[:2]
         min_x = self.world.origin.x + 0.5
         min_y = self.world.origin.y + 0.5
-        max_x = self.world.origin.x + self.mission_config.area.size_m[0] - (cols - 1) * spacing - 0.5
-        max_y = self.world.origin.y + self.mission_config.area.size_m[1] - (rows - 1) * spacing - 0.5
+        max_x = (
+            self.world.origin.x
+            + self.mission_config.area.size_m[0]
+            - (cols - 1) * spacing
+            - 0.5
+        )
+        max_y = (
+            self.world.origin.y
+            + self.mission_config.area.size_m[1]
+            - (rows - 1) * spacing
+            - 0.5
+        )
         anchor_x = min(max(float(bx), min_x), max_x)
         anchor_y = min(max(float(by), min_y), max_y)
         positions: dict[int, np.ndarray] = {}
@@ -342,8 +352,7 @@ class MissionLoop:
         t = self.clock.tick()
         monitor_positions = (
             {drone.id: drone.position.copy() for drone in self.drones}
-            if self.forest_safety_monitor is not None
-            and self.fsm.phase == MissionPhase.SEARCH
+            if self.forest_safety_monitor is not None and self.fsm.phase == MissionPhase.SEARCH
             else {}
         )
         self.world.update_wind(self.clock.dt)
