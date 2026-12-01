@@ -80,26 +80,20 @@ def plan_forest_path(
 
     def within_search_bounds(point: np.ndarray) -> bool:
         return bool(
-            ox <= point[0] <= ox + sx
-            and oy <= point[1] <= oy + sy
-            and z_min <= point[2] <= z_max
+            ox <= point[0] <= ox + sx and oy <= point[1] <= oy + sy and z_min <= point[2] <= z_max
         )
 
     start_node = to_node(start)
     goal_node = to_node(goal)
 
     def heuristic(node: Node) -> float:
-        delta = np.asarray(node, dtype=np.float64) - np.asarray(
-            goal_node, dtype=np.float64
-        )
+        delta = np.asarray(node, dtype=np.float64) - np.asarray(goal_node, dtype=np.float64)
         return float(np.linalg.norm(delta))
 
     start_node_world = to_world(start_node)
     goal_node_world = to_world(goal_node)
 
-    if not within_search_bounds(start_node_world) or not within_search_bounds(
-        goal_node_world
-    ):
+    if not within_search_bounds(start_node_world) or not within_search_bounds(goal_node_world):
         raise ValueError("start or goal cannot be represented inside the planning grid")
 
     if environment.collides(
@@ -183,14 +177,10 @@ def plan_forest_path(
                 priority = new_cost + heuristic(neighbor)
                 heapq.heappush(frontier, (priority, next(serial), neighbor))
     else:
-        raise RuntimeError(
-            f"no collision-free forest path found after {expanded} expansions"
-        )
+        raise RuntimeError(f"no collision-free forest path found after {expanded} expansions")
 
     if goal_node not in came_from:
-        raise RuntimeError(
-            f"no collision-free forest path found after {expanded} expansions"
-        )
+        raise RuntimeError(f"no collision-free forest path found after {expanded} expansions")
 
     nodes: list[Node] = []
     cursor_node: Node | None = goal_node
