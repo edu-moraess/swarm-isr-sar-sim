@@ -22,6 +22,7 @@ from swarm_core.config import (
 )
 from swarm_core.contracts import AgentLocalState
 from swarm_core.drone import Drone, create_drones, step_drone
+from swarm_core.environment3d import ForestEnvironment3D
 from swarm_core.events import EventLog
 from swarm_core.fsm import MissionFSM
 from swarm_core.gossip import GossipSwarm, make_gossip_swarm
@@ -29,6 +30,7 @@ from swarm_core.messages import MissionPhase
 from swarm_core.network import make_network
 from swarm_core.planning.agent_assignment import assign_route_lanes
 from swarm_core.planning.boustrophedon import boustrophedon_waypoints
+from swarm_core.planning.forest_avoidance import plan_forest_path
 from swarm_core.rng import RNGManager
 from swarm_core.sensors import sense
 from swarm_core.telemetry import AgentTelemetryAdapter
@@ -75,6 +77,7 @@ class MissionLoop:
         dt: float = 0.1,
         sense_period_steps: int = 5,
         obstacle_fraction: float = 0.05,
+        forest_environment: ForestEnvironment3D | None = None,
     ) -> None:
         if sense_period_steps < 1:
             raise ValueError("sense_period_steps must be >= 1")
@@ -84,6 +87,7 @@ class MissionLoop:
         self.mission_config = mission
         self.swarm_config = swarm
         self.perception_config = perception
+        self.forest_environment = forest_environment
         self.network_config = network or NetworkConfig()
         self.network_profile = network_profile
         if network_profile not in self.network_config.profiles:
@@ -221,6 +225,20 @@ class MissionLoop:
         for drone in self.drones:
             assigned = assignments[drone.id]
             points = [np.array([point.x, point.y, point.z], dtype=float) for point in assigned]
+            if self.forest_environment is not None and points:
+                safe_points: list[np.ndarray] = []
+                cursor = drone.position.copy()
+                for target in points:
+                    detour = plan_forest_path(
+                        self.forest_environment,
+                        cursor,
+                        target,
+                        vehicle_radius_m=0.6,
+                        terrain_clearance_m=1.5,
+                    )
+                    safe_points.extend(detour)
+                    cursor = target
+                points = safe_points
             self._assign_waypoints(drone, points)
         self.events.emit(
             self.clock.t,
