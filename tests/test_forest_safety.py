@@ -55,9 +55,30 @@ def test_mission_loop_logs_passive_search_segment_violation(monkeypatch) -> None
     drone.velocity = np.array([10.0, 0.0, 0.0])
     drone.waypoints = [np.array([100.0, 50.0, 22.0])]
     drone.wp_idx = 0
+    original_step_drone = __import__(
+        "swarm_core.mission", fromlist=["step_drone"]
+    ).step_drone
+    observed_braking: list[bool] = []
+
+    def capture_step_drone(*args, **kwargs):
+        observed_braking.append(bool(kwargs["braking"]))
+        original_step_drone(*args, **kwargs)
+
+    monkeypatch.setattr("swarm_core.mission.step_drone", capture_step_drone)
     monkeypatch.setattr(loop.world, "wind_velocity", lambda: np.zeros(2))
 
     result = loop.step()
 
+    assert observed_braking == [True]
     assert result.forest_safety_violation_count == 1
+    assert result.completion_reason == "forest_safety_violation"
+    assert not result.completed
+    assert loop.finished
     assert any(event.kind == "forest_safety_violation" for event in loop.events.events)
+    assert any(
+        event.kind == "mission_stopped"
+        and event.payload.get("reason") == "forest_safety_violation"
+        for event in loop.events.events
+    )
+    stopped_step = result.steps
+    assert loop.step().steps == stopped_step
