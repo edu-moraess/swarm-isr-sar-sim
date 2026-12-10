@@ -1,353 +1,247 @@
-"""Interactive Streamlit dashboard for the deterministic SWARM MissionLoop."""
-
+"""SWARM ISR/SAR Mission Analytics dashboard v2."""
 from __future__ import annotations
-
-import math
-import sys
+import math, sys
 from pathlib import Path
-
+import numpy as np
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 import streamlit as st
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+from swarm_core.config import load_full
+from swarm_core.drone import min_separation
+from swarm_core.mission import MissionLoop
 
-from swarm_core.config import load_full  # noqa: E402
-from swarm_core.drone import min_separation  # noqa: E402
-from swarm_core.mission import MissionLoop  # noqa: E402
+PALETTE = ["#46D7E8","#6FA8FF","#62D6B0","#F2B85B","#A99BFF",
+           "#F18F78","#8BD6E8","#D5A6F5","#B9D77A","#F08FAE"]
+BG, PANEL, GRID, MUTED = "#07111D", "#0D1B2A", "#203447", "#9BB0C2"
+PHASES = ["TAKEOFF","SEARCH","RETURN","LAND","COMPLETE"]
+st.set_page_config(page_title="SWARM ISR/SAR | Mission Analytics",
+                   page_icon="🛰️", layout="wide", initial_sidebar_state="expanded")
 
-PALETTE = [
-    "#46D7E8", "#6FA8FF", "#62D6B0", "#F2B85B", "#A99BFF",
-    "#F18F78", "#8BD6E8", "#D5A6F5", "#B9D77A", "#F08FAE",
-]
-BG = "#07111D"
-PANEL = "#0D1B2A"
-MUTED = "#9BB0C2"
-
-
-st.set_page_config(
-    page_title="SWARM ISR/SAR | Mission Control",
-    page_icon="🛰️",
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
-
+def style(fig, height=340):
+    fig.update_layout(height=height, paper_bgcolor=BG, plot_bgcolor=PANEL,
+        font={"color":"#EAF3FA","family":"Inter, sans-serif"},
+        margin={"l":48,"r":22,"t":38,"b":48},
+        legend={"orientation":"h","y":1.12,"x":0}, hovermode="x unified")
+    fig.update_xaxes(gridcolor=GRID, zeroline=False, title_font={"color":MUTED})
+    fig.update_yaxes(gridcolor=GRID, zeroline=False, title_font={"color":MUTED})
+    return fig
 
 @st.cache_data(show_spinner=False, ttl=3600)
 def run_mission(seed: int, sample_every: int) -> dict:
-    """Run the real MissionLoop once and cache sampled telemetry for replay."""
-    cfg = load_full(
-        mission_path=ROOT / "config" / "mission.yaml",
-        swarm_path=ROOT / "config" / "swarm.yaml",
-        perception_path=ROOT / "config" / "perception.yaml",
-        network_path=ROOT / "config" / "network.yaml",
-    )
-    mission_cfg = cfg.mission.model_copy(update={"seed": seed})
-    loop = MissionLoop(
-        mission=mission_cfg,
-        swarm=cfg.swarm,
-        perception=cfg.perception,
-        network=cfg.network,
-        network_profile="clean",
-    )
-
-    tracks = {
-        drone.id: {"x": [], "y": [], "z": [], "battery": []}
-        for drone in loop.drones
-    }
-    timeline = {"time": [], "phase": [], "coverage": [], "separation": []}
-
-    def capture() -> None:
-        for drone in loop.drones:
-            tracks[drone.id]["x"].append(float(drone.position[0]))
-            tracks[drone.id]["y"].append(float(drone.position[1]))
-            tracks[drone.id]["z"].append(float(drone.position[2]))
-            tracks[drone.id]["battery"].append(float(drone.battery_pct))
-        timeline["time"].append(float(loop.clock.t))
-        timeline["phase"].append(loop.fsm.phase.name)
-        timeline["coverage"].append(float(loop._coverage_pct()))
-        timeline["separation"].append(float(min_separation(loop.drones)))
-
-    loop.start()
-    capture()
-    max_steps = max(1, math.ceil(mission_cfg.time_limit_s / loop.clock.dt))
-    while not loop.finished and loop.clock.step < max_steps:
+    cfg = load_full(mission_path=ROOT/"config"/"mission.yaml",
+        swarm_path=ROOT/"config"/"swarm.yaml",
+        perception_path=ROOT/"config"/"perception.yaml",
+        network_path=ROOT/"config"/"network.yaml")
+    mc = cfg.mission.model_copy(update={"seed":seed})
+    loop = MissionLoop(mission=mc, swarm=cfg.swarm, perception=cfg.perception,
+                       network=cfg.network, network_profile="clean")
+    ids = sorted(d.id for d in loop.drones)
+    tracks = {i:{k:[] for k in ("x","y","z","battery","distance","speed")} for i in ids}
+    dist = {i:0.0 for i in ids}
+    prev = {d.id:d.position.copy() for d in loop.drones}
+    tl = {k:[] for k in ("time","phase","coverage","separation","sends",
+                         "drops","loss_pct","partition")}
+    masks=[]
+    free=(loop.world.grid==0).reshape(loop.world.height,loop.world.width)
+    free_count=max(1,int(free.sum()))
+    def capture():
+        for d in loop.drones:
+            p=d.position.copy()
+            dist[d.id]+=float(np.linalg.norm(p[:2]-prev[d.id][:2]))
+            prev[d.id]=p
+            s=tracks[d.id]
+            for key,val in (("x",p[0]),("y",p[1]),("z",p[2]),
+                ("battery",d.battery_pct),("distance",dist[d.id]),
+                ("speed",np.linalg.norm(d.velocity[:2]))):
+                s[key].append(float(val))
+        obs=np.zeros(loop.world.n_cells,dtype=bool)
+        if loop.observed_cells: obs[np.fromiter(loop.observed_cells,dtype=int)]=True
+        masks.append(obs.reshape(loop.world.height,loop.world.width))
+        observed=int(np.count_nonzero(masks[-1]&free))
+        sends,drops=loop.network.send_count,loop.network.drop_count
+        vals={"time":loop.clock.t,"phase":loop.fsm.phase.name,
+              "coverage":100*observed/free_count,
+              "separation":min_separation(loop.drones),"sends":sends,
+              "drops":drops,"loss_pct":100*drops/sends if sends else 0,
+              "partition":bool(loop.network.partition_active)}
+        for k,v in vals.items(): tl[k].append(float(v) if k!="phase" and k!="partition" else v)
+    loop.start(); capture()
+    limit=max(1,math.ceil(mc.time_limit_s/loop.clock.dt))
+    while not loop.finished and loop.clock.step<limit:
         loop.advance()
-        if loop.clock.step % sample_every == 0 or loop.finished:
-            capture()
+        if loop.clock.step%sample_every==0 or loop.finished: capture()
+    result=loop.result()
+    return {"tracks":tracks,"timeline":tl,"masks":masks,"free":free,
+        "ids":ids,"area":list(map(float,mc.area.size_m)),
+        "origin":list(map(float,mc.area.origin)),"cell":float(mc.area.cell_m),
+        "base":list(map(float,mc.base[:2])),"comm_range":float(cfg.swarm.comm_range_m),
+        "seed":seed,"sample_every":sample_every,"steps":result.steps,
+        "duration":result.simulated_time_s,"phase":result.phase.name,
+        "completed":result.completed,"reason":result.completion_reason,
+        "coverage_final":result.coverage_pct,"event_count":result.event_count,
+        "event_sha":result.event_sha256,"chain_valid":result.event_chain_valid,
+        "network_sends":result.network_send_count,"network_drops":result.network_drop_count}
 
-    result = loop.result()
-    return {
-        "tracks": tracks,
-        "timeline": timeline,
-        "drone_ids": sorted(tracks),
-        "area": [float(v) for v in mission_cfg.area.size_m],
-        "base": [float(v) for v in mission_cfg.base[:2]],
-        "seed": seed,
-        "sample_every": sample_every,
-        "dt": float(loop.clock.dt),
-        "steps": result.steps,
-        "simulated_time_s": result.simulated_time_s,
-        "phase": result.phase.name,
-        "completed": result.completed,
-        "completion_reason": result.completion_reason,
-        "coverage_pct": result.coverage_pct,
-        "event_count": result.event_count,
-        "event_sha256": result.event_sha256,
-        "event_chain_valid": result.event_chain_valid,
-        "network_send_count": result.network_send_count,
-        "network_drop_count": result.network_drop_count,
-    }
-
-
-def build_figure(data: dict, selected: str, frame_index: int) -> go.Figure:
-    ids = data["drone_ids"] if selected == "All drones" else [int(selected)]
-    tracks = data["tracks"]
-    timeline = data["timeline"]
-    n_frames = len(timeline["time"])
-    frame_index = max(0, min(frame_index, n_frames - 1))
-    area_x, area_y = data["area"]
-
-    fig = go.Figure()
-    fig.add_trace(go.Scatter(
-        x=[data["base"][0]], y=[data["base"][1]],
-        mode="markers+text", text=["BASE"], textposition="top right",
-        marker={"symbol": "star", "size": 18, "color": "#F2B85B",
-                "line": {"color": "#FFF1D6", "width": 1}},
-        name="Base", hovertemplate="Base<extra></extra>",
-    ))
-
-    trace_indices: list[int] = []
-    frame_data: list[list[go.Scatter]] = [[] for _ in range(n_frames)]
-    for drone_id in ids:
-        series = tracks[drone_id]
-        color = PALETTE[(drone_id - 1) % len(PALETTE)]
-        x_now, y_now = series["x"][frame_index], series["y"][frame_index]
-        trail_start = max(0, frame_index - 35)
-
-        trail_idx = len(fig.data)
-        fig.add_trace(go.Scatter(
-            x=series["x"][trail_start:frame_index + 1],
-            y=series["y"][trail_start:frame_index + 1],
-            mode="lines", line={"color": color, "width": 2},
-            opacity=0.65, name=f"DRONE-{drone_id:02d} trail",
-            hoverinfo="skip",
-        ))
-        trace_indices.append(trail_idx)
-
-        marker_idx = len(fig.data)
-        fig.add_trace(go.Scatter(
-            x=[x_now], y=[y_now], mode="markers+text",
-            text=[f"D{drone_id:02d}"], textposition="top center",
-            marker={"size": 13, "color": color,
-                    "line": {"color": "#F4FAFF", "width": 1}},
-            name=f"DRONE-{drone_id:02d}",
-            customdata=[[series["z"][frame_index], series["battery"][frame_index]]],
-            hovertemplate=(
-                f"<b>DRONE-{drone_id:02d}</b><br>"
-                "X: %{x:.1f} m<br>Y: %{y:.1f} m<br>"
-                "Altitude: %{customdata[0]:.1f} m<br>"
-                "Battery: %{customdata[1]:.1f}%<extra></extra>"
-            ),
-        ))
-        trace_indices.append(marker_idx)
-
-        for frame_no in range(n_frames):
-            start = max(0, frame_no - 35)
-            frame_data[frame_no].append(go.Scatter(
-                x=series["x"][start:frame_no + 1],
-                y=series["y"][start:frame_no + 1],
-            ))
-            frame_data[frame_no].append(go.Scatter(
-                x=[series["x"][frame_no]], y=[series["y"][frame_no]],
-                customdata=[[series["z"][frame_no], series["battery"][frame_no]]],
-            ))
-
-    frames = [
-        go.Frame(data=frame_data[i], traces=trace_indices, name=str(i))
-        for i in range(n_frames)
-    ]
-    fig.frames = frames
-
-    slider_steps = [
-        {
-            "args": [[str(i)], {"mode": "immediate",
-                    "frame": {"duration": 0, "redraw": True},
-                    "transition": {"duration": 0}}],
-            "label": f"{timeline['time'][i]:.0f}s",
-            "method": "animate",
-        }
-        for i in range(0, n_frames, max(1, n_frames // 24))
-    ]
-    if not slider_steps or slider_steps[-1]["args"][0][0] != str(n_frames - 1):
-        slider_steps.append({
-            "args": [[str(n_frames - 1)], {"mode": "immediate",
-                    "frame": {"duration": 0, "redraw": True},
-                    "transition": {"duration": 0}}],
-            "label": f"{timeline['time'][-1]:.0f}s",
-            "method": "animate",
-        })
-
-    play_button = {
-        "label": "▶ Play",
-        "method": "animate",
-        "args": [
-            None,
-            {
-                "fromcurrent": True,
-                "frame": {"duration": 80, "redraw": True},
-                "transition": {"duration": 0},
-            },
-        ],
-    }
-    pause_button = {
-        "label": "Ⅱ Pause",
-        "method": "animate",
-        "args": [
-            [None],
-            {
-                "mode": "immediate",
-                "frame": {"duration": 0, "redraw": False},
-                "transition": {"duration": 0},
-            },
-        ],
-    }
-
-    # The Plotly slider contains sampled steps, not one step per telemetry frame.
-    active_slider_step = min(
-        len(slider_steps) - 1,
-        round(frame_index / max(1, n_frames - 1) * (len(slider_steps) - 1)),
-    )
-
-    fig.update_layout(
-        height=640,
-        paper_bgcolor=BG,
-        plot_bgcolor=PANEL,
-        font={"color": "#EAF3FA", "family": "Inter, sans-serif"},
-        margin={"l": 20, "r": 20, "t": 35, "b": 75},
-        xaxis={"range": [-8, area_x + 8], "title": "Leste / X (m)",
-               "gridcolor": "#203447", "zeroline": False},
-        yaxis={"range": [-8, area_y + 8], "title": "Norte / Y (m)",
-               "gridcolor": "#203447", "zeroline": False,
-               "scaleanchor": "x", "scaleratio": 1},
-        legend={"orientation": "h", "y": -0.18},
-        showlegend=True,
-        updatemenus=[{
-            "type": "buttons",
-            "direction": "left",
-            "x": 0.0,
-            "y": 1.12,
-            "showactive": False,
-            "buttons": [play_button, pause_button],
-        }],
-        sliders=[{
-            "active": active_slider_step,
-            "x": 0.08,
-            "y": -0.08,
-            "len": 0.90,
-            "currentvalue": {"prefix": "Tempo simulado: "},
-            "steps": slider_steps,
-        }],
-    )
-    fig.add_shape(
-        type="rect", x0=0, y0=0, x1=area_x, y1=area_y,
-        line={"color": "#52738A", "width": 2},
-        fillcolor="rgba(0,0,0,0)", layer="below",
-    )
+def map_figure(data, idx, selected):
+    tl, tracks=data["timeline"],data["tracks"]
+    ids=data["ids"] if selected=="All drones" else [int(selected)]
+    idx=max(0,min(idx,len(tl["time"])-1))
+    ox,oy=data["origin"]; ax,ay=data["area"]; cell=data["cell"]
+    z=np.where(~data["free"],-1.0,np.where(data["masks"][idx],1.0,0.0))
+    fig=go.Figure()
+    fig.add_trace(go.Heatmap(z=z,
+        x=ox+(np.arange(z.shape[1])+.5)*cell,
+        y=oy+(np.arange(z.shape[0])+.5)*cell,zmin=-1,zmax=1,
+        colorscale=[[0,"#263443"],[.32,"#263443"],[.33,"#10283A"],
+                    [.66,"#10283A"],[.67,"#1C9C83"],[1,"#1C9C83"]],
+        colorbar={"title":"Cell","tickvals":[-1,0,1],
+                  "ticktext":["Blocked","Unobserved","Observed"]},
+        hovertemplate="X %{x:.1f} m<br>Y %{y:.1f} m<extra></extra>",name="Grid"))
+    fig.add_trace(go.Scatter(x=[data["base"][0]],y=[data["base"][1]],
+        mode="markers+text",text=["BASE"],textposition="top right",
+        marker={"symbol":"star","size":17,"color":"#F2B85B"},name="Base"))
+    for i in ids:
+        s=tracks[i]; color=PALETTE[(i-1)%len(PALETTE)]; start=max(0,idx-45)
+        fig.add_trace(go.Scatter(x=s["x"][start:idx+1],y=s["y"][start:idx+1],
+            mode="lines",line={"color":color,"width":2.5},name=f"D{i:02d} path",
+            hoverinfo="skip"))
+        fig.add_trace(go.Scatter(x=[s["x"][idx]],y=[s["y"][idx]],
+            mode="markers+text",text=[f"D{i:02d}"],textposition="top center",
+            marker={"size":12,"color":color,"line":{"color":"#F4FAFF","width":1}},
+            customdata=[[s["z"][idx],s["battery"][idx]]],
+            hovertemplate=f"<b>D{i:02d}</b><br>X %{{x:.1f}} m<br>Y %{{y:.1f}} m"
+              "<br>Altitude %{customdata[0]:.1f} m<br>Battery %{customdata[1]:.1f}%<extra></extra>",
+            name=f"Drone {i:02d}"))
+    fig.update_layout(height=610,paper_bgcolor=BG,plot_bgcolor=PANEL,
+        font={"color":"#EAF3FA"},margin={"l":20,"r":20,"t":28,"b":42},
+        xaxis={"title":"X / East (m)","range":[ox-5,ox+ax+5],"gridcolor":GRID},
+        yaxis={"title":"Y / North (m)","range":[oy-5,oy+ay+5],"gridcolor":GRID,
+               "scaleanchor":"x","scaleratio":1},
+        legend={"orientation":"h","y":-0.12})
     return fig
 
+def overview(data):
+    t=data["timeline"]
+    c=go.Figure(go.Scatter(x=t["time"],y=t["coverage"],mode="lines",
+        line={"color":"#62D6B0","width":3},fill="tozeroy",
+        fillcolor="rgba(98,214,176,.12)",name="Observed free area"))
+    c.update_yaxes(title="Observed free cells (%)",range=[0,100]); style(c)
+    p=go.Figure(go.Scatter(x=t["time"],
+        y=[PHASES.index(x) if x in PHASES else -1 for x in t["phase"]],
+        customdata=t["phase"],mode="lines",
+        line={"shape":"hv","color":"#6FA8FF","width":3},name="Phase",
+        hovertemplate="Time %{x:.1f}s<br>Phase %{customdata}<extra></extra>"))
+    p.update_yaxes(title="Mission state",tickmode="array",
+        tickvals=list(range(len(PHASES))),ticktext=PHASES); style(p)
+    return c,p
 
-st.markdown(
-    """
-    <div style="padding: 0.4rem 0 0.7rem 0">
-      <div style="font-size:0.78rem;letter-spacing:.18em;color:#62D6B0;font-weight:700">
-        ARQTECH LABS / AUTONOMOUS SYSTEMS
-      </div>
-      <h1 style="margin:.2rem 0;color:#EAF3FA">SWARM ISR/SAR</h1>
-      <div style="color:#9BB0C2">Interactive Mission Control · Tier A deterministic simulation</div>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
+def fleet(data, selected):
+    ids=data["ids"] if selected=="All drones" else [int(selected)]
+    times=data["timeline"]["time"]; b=go.Figure(); d=go.Figure()
+    for i in ids:
+        s=data["tracks"][i]; color=PALETTE[(i-1)%len(PALETTE)]
+        b.add_trace(go.Scatter(x=times,y=s["battery"],mode="lines",
+            line={"color":color,"width":2},name=f"D{i:02d}"))
+        d.add_trace(go.Scatter(x=times,y=s["distance"],mode="lines",
+            line={"color":color,"width":2},name=f"D{i:02d}"))
+    b.update_yaxes(title="Remaining battery (%)",range=[0,100])
+    d.update_yaxes(title="Cumulative horizontal distance (m)",rangemode="tozero")
+    style(b); style(d); return b,d
 
+def coordination(data):
+    t=data["timeline"]
+    s=go.Figure(go.Scatter(x=t["time"],y=t["separation"],mode="lines",
+        line={"color":"#F2B85B","width":2.5},name="Minimum pairwise separation"))
+    s.update_yaxes(title="Minimum horizontal separation (m)",rangemode="tozero"); style(s)
+    n=make_subplots(specs=[[{"secondary_y":True}]])
+    n.add_trace(go.Scatter(x=t["time"],y=t["sends"],name="Packets sent",
+        line={"color":"#46D7E8","width":2}),secondary_y=False)
+    n.add_trace(go.Scatter(x=t["time"],y=t["drops"],name="Packets dropped",
+        line={"color":"#F18F78","width":2}),secondary_y=False)
+    n.add_trace(go.Scatter(x=t["time"],y=t["loss_pct"],name="Cumulative drop rate",
+        line={"color":"#A99BFF","width":2,"dash":"dot"}),secondary_y=True)
+    n.update_yaxes(title_text="Packets (cumulative)",secondary_y=False)
+    n.update_yaxes(title_text="Drop rate (%)",range=[0,100],secondary_y=True)
+    style(n); return s,n
+
+st.markdown("""
+<div style="padding:.35rem 0 .8rem">
+<div style="font-size:.76rem;letter-spacing:.18em;color:#62D6B0;font-weight:700">
+ARQTECH LABS / AUTONOMOUS SYSTEMS</div>
+<h1 style="margin:.2rem 0;color:#EAF3FA">SWARM ISR/SAR</h1>
+<div style="color:#9BB0C2">Mission Analytics · Deterministic simulation · Dashboard v2</div>
+</div>""",unsafe_allow_html=True)
 with st.sidebar:
     st.header("Mission controls")
-    seed = st.number_input("Random seed", min_value=0, max_value=999999, value=42, step=1)
-    sample_every = st.select_slider(
-        "Telemetry sampling",
-        options=[5, 10, 20, 40],
-        value=10,
-        help="Smaller intervals create smoother playback and use more memory.",
-    )
-    if st.button("Run / regenerate mission", type="primary", use_container_width=True):
-        run_mission.clear()
-        st.rerun()
-    st.caption("The mission runs from the actual Python MissionLoop. Playback is a read-only view.")
+    seed=st.number_input("Random seed",0,999999,42,1)
+    sample=st.select_slider("Telemetry sampling",options=[5,10,20,40],value=10)
+    if st.button("Run / regenerate mission",type="primary",use_container_width=True):
+        run_mission.clear(); st.rerun()
+    st.caption("Replay is read-only. Metrics are derived from MissionLoop.")
+with st.spinner("Running deterministic mission and collecting analytics..."):
+    mission=run_mission(int(seed),int(sample))
+tl=mission["timeline"]; count=len(tl["time"])
+idx=st.slider("Mission replay position",0,max(0,count-1),0,
+              help="Synchronizes map and current-state indicators.")
+selected=st.selectbox("Fleet filter",["All drones",*[str(i) for i in mission["ids"]]],
+    format_func=lambda v:v if v=="All drones" else f"DRONE-{int(v):02d}")
+mean_battery=float(np.mean([s["battery"][idx] for s in mission["tracks"].values()]))
+k=st.columns(5)
+for col,label,value in zip(k,["FLEET","MISSION STATE","OBSERVED AREA","MEAN BATTERY","ELAPSED"],
+    [len(mission["ids"]),tl["phase"][idx],f'{tl["coverage"][idx]:.1f}%',
+     f"{mean_battery:.1f}%",f'{tl["time"][idx]:.1f} s']):
+    col.metric(label,value)
 
-with st.spinner("Executing deterministic mission and collecting drone telemetry..."):
-    mission = run_mission(int(seed), int(sample_every))
-
-timeline = mission["timeline"]
-n_frames = len(timeline["time"])
-selected_frame = st.slider(
-    "Scrub mission timeline",
-    min_value=0,
-    max_value=max(0, n_frames - 1),
-    value=0,
-    help="This slider updates the telemetry panel. Use Play/Pause on the map for continuous replay.",
-)
-selected_drone = st.selectbox(
-    "Drone focus",
-    ["All drones", *[str(i) for i in mission["drone_ids"]]],
-    format_func=lambda value: value if value == "All drones" else f"DRONE-{int(value):02d}",
-)
-frame = selected_frame
-
-c1, c2, c3, c4 = st.columns(4)
-c1.metric("AIR VEHICLES", len(mission["drone_ids"]))
-c2.metric("MISSION PHASE", timeline["phase"][frame])
-c3.metric("AREA OBSERVED", f"{timeline['coverage'][frame]:.1f}%")
-c4.metric("SIMULATION TIME", f"{timeline['time'][frame]:.1f} s")
-
-fig = build_figure(mission, selected_drone, frame)
-st.plotly_chart(fig, use_container_width=True, config={"displaylogo": False})
-
-st.subheader("Individual aircraft telemetry")
-rows = []
-for drone_id in mission["drone_ids"]:
-    if selected_drone != "All drones" and drone_id != int(selected_drone):
-        continue
-    item = mission["tracks"][drone_id]
-    rows.append({
-        "Drone": f"DRONE-{drone_id:02d}",
-        "X (m)": round(item["x"][frame], 2),
-        "Y (m)": round(item["y"][frame], 2),
-        "Altitude (m)": round(item["z"][frame], 2),
-        "Battery (%)": round(item["battery"][frame], 1),
-    })
-st.dataframe(rows, use_container_width=True, hide_index=True)
-
-with st.expander("Mission integrity and execution details"):
-    left, right = st.columns(2)
-    left.write({
-        "Mission phase": mission["phase"],
-        "Completed": mission["completed"],
-        "Completion reason": mission["completion_reason"],
-        "Simulation steps": mission["steps"],
-        "Simulated time (s)": mission["simulated_time_s"],
-        "Network sends": mission["network_send_count"],
-        "Network drops": mission["network_drop_count"],
-    })
-    right.write({
-        "Event count": mission["event_count"],
-        "Event chain valid": mission["event_chain_valid"],
-        "Event SHA-256": mission["event_sha256"],
-        "Final observed area (%)": round(mission["coverage_pct"], 2),
-    })
-
-st.caption(
-    "Research simulation only. Positions and trajectories come from MissionLoop. "
-    "The map is a top-down projection; no real aircraft, live telemetry, RF sensing, "
-    "target detection, or collision-avoidance guarantee is represented. "
-    "The display does not modify mission dynamics."
-)
+t_over,t_spatial,t_fleet,t_coord,t_integrity=st.tabs([
+    "Mission overview","Spatial intelligence","Fleet analytics",
+    "Swarm coordination","Execution & integrity"])
+with t_over:
+    left,right=st.columns(2); c,p=overview(mission)
+    with left: st.markdown("#### Coverage progression"); st.plotly_chart(c,use_container_width=True)
+    with right: st.markdown("#### Mission state timeline"); st.plotly_chart(p,use_container_width=True)
+    st.caption("Coverage = free grid cells with at least one simulated observation; not target-detection accuracy.")
+with t_spatial:
+    st.markdown("#### Search area and observed-cell map")
+    st.plotly_chart(map_figure(mission,idx,selected),use_container_width=True,
+                    config={"displaylogo":False})
+    st.caption(f"Grid resolution: {mission['cell']:.1f} m/cell · Green: observed · Blue: unobserved free cells · Gray: blocked.")
+with t_fleet:
+    left,right=st.columns(2); b,d=fleet(mission,selected)
+    with left: st.markdown("#### Battery profile"); st.plotly_chart(b,use_container_width=True)
+    with right: st.markdown("#### Cumulative distance"); st.plotly_chart(d,use_container_width=True)
+    rows=[]
+    for i,s in mission["tracks"].items():
+        if selected!="All drones" and i!=int(selected): continue
+        rows.append({"Drone":f"D{i:02d}","Altitude (m)":round(s["z"][idx],2),
+          "Battery (%)":round(s["battery"][idx],1),"Distance (m)":round(s["distance"][idx],1),
+          "Horizontal speed (m/s)":round(s["speed"][idx],2)})
+    st.markdown("#### Current aircraft state")
+    st.dataframe(rows,use_container_width=True,hide_index=True)
+with t_coord:
+    left,right=st.columns(2); s,n=coordination(mission)
+    with left: st.markdown("#### Pairwise spatial separation"); st.plotly_chart(s,use_container_width=True)
+    with right: st.markdown("#### Simulated network traffic"); st.plotly_chart(n,use_container_width=True)
+    st.caption("Separation is minimum horizontal distance among pairs. Network counters are simulator sends/drops; no radio-range enforcement or collision-avoidance guarantee is implied.")
+    if any(tl["partition"]): st.info("A network partition interval was active in this run.")
+    else: st.caption("No network partition was active in the selected clean profile.")
+with t_integrity:
+    a,b=st.columns(2)
+    with a:
+        st.markdown("#### Mission execution")
+        st.write({"Completed":mission["completed"],"Completion reason":mission["reason"],
+          "Final phase":mission["phase"],"Steps":mission["steps"],
+          "Simulated duration (s)":round(mission["duration"],2),
+          "Telemetry samples":count,"Seed":mission["seed"],"Sampling steps":mission["sample_every"]})
+    with b:
+        st.markdown("#### Event-chain integrity")
+        st.write({"Event count":mission["event_count"],"Chain valid":mission["chain_valid"],
+          "Event SHA-256":mission["event_sha"],"Network sends":mission["network_sends"],
+          "Network drops":mission["network_drops"],
+          "Final observed area (%)":round(mission["coverage_final"],2)})
+    total_distance=sum(s["distance"][-1] for s in mission["tracks"].values())
+    st.metric("Aggregate horizontal distance",f"{total_distance:,.1f} m",
+      help="Sum of per-drone cumulative horizontal distances from sampled positions.")
+st.caption("Research simulation only. No real aircraft, live telemetry, RF sensing, target detection, or collision-avoidance guarantee is represented. Dashboard is read-only and does not modify mission dynamics.")
