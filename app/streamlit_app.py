@@ -188,6 +188,37 @@ def build_figure(data: dict, selected: str, frame_index: int) -> go.Figure:
             "method": "animate",
         })
 
+    play_button = {
+        "label": "▶ Play",
+        "method": "animate",
+        "args": [
+            None,
+            {
+                "fromcurrent": True,
+                "frame": {"duration": 80, "redraw": True},
+                "transition": {"duration": 0},
+            },
+        ],
+    }
+    pause_button = {
+        "label": "Ⅱ Pause",
+        "method": "animate",
+        "args": [
+            [None],
+            {
+                "mode": "immediate",
+                "frame": {"duration": 0, "redraw": False},
+                "transition": {"duration": 0},
+            },
+        ],
+    }
+
+    # The Plotly slider contains sampled steps, not one step per telemetry frame.
+    active_slider_step = min(
+        len(slider_steps) - 1,
+        round(frame_index / max(1, n_frames - 1) * (len(slider_steps) - 1)),
+    )
+
     fig.update_layout(
         height=640,
         paper_bgcolor=BG,
@@ -202,22 +233,18 @@ def build_figure(data: dict, selected: str, frame_index: int) -> go.Figure:
         legend={"orientation": "h", "y": -0.18},
         showlegend=True,
         updatemenus=[{
-            "type": "buttons", "direction": "left",
-            "x": 0.0, "y": 1.12, "showactive": False,
-            "buttons": [
-                {"label": "▶ Play", "method": "animate",
-                 "args": [None, {"fromcurrent": True,
-                         "frame": {"duration": 80, "redraw": True},
-                         "transition": {"duration": 0}}]},
-                {"label": "Ⅱ Pause", "method": "animate",
-                 "args": [[None], {"mode": "immediate",
-                         "frame": {"duration": 0, "redraw": False},
-                         "transition": {"duration": 0}]}},
-            ],
+            "type": "buttons",
+            "direction": "left",
+            "x": 0.0,
+            "y": 1.12,
+            "showactive": False,
+            "buttons": [play_button, pause_button],
         }],
         sliders=[{
-            "active": frame_index,
-            "x": 0.08, "y": -0.08, "len": 0.90,
+            "active": active_slider_step,
+            "x": 0.08,
+            "y": -0.08,
+            "len": 0.90,
             "currentvalue": {"prefix": "Tempo simulado: "},
             "steps": slider_steps,
         }],
