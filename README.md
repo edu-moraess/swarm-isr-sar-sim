@@ -114,9 +114,12 @@ python -m pip install -r requirements.txt
 streamlit run app/streamlit_app.py
 ```
 
-The sidebar allows changing the random seed and telemetry sampling interval. The map includes
-Play/Pause controls and a timeline scrubber; the Streamlit controls provide a selected-frame
-telemetry table and individual-drone focus. The dashboard does not modify mission dynamics.
+The sidebar allows changing the random seed and telemetry sampling interval. The mission
+starts only after selecting **Start mission**; **Restart / regenerate** clears the previous
+run and calculates a new one. The complete deterministic simulation is calculated first and
+then presented as a replay, not as live telemetry. The spatial map includes Play/Pause controls
+and its own replay scrubber; the Streamlit replay slider synchronizes the selected sample with
+the analytical panels. The dashboard does not modify mission dynamics.
 
 ### Streamlit Community Cloud
 

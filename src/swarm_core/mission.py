@@ -117,11 +117,35 @@ class MissionLoop:
         self.observed_cells: set[int] = set()
         self.landing_positions: dict[int, np.ndarray] = {}
         self._started = False
+        self._stopped = False
         self._completion_reason = "not_started"
 
     @property
     def finished(self) -> bool:
-        return self.fsm.phase == MissionPhase.COMPLETE
+        return self.fsm.phase == MissionPhase.COMPLETE or self._stopped
+
+    def stop(self, reason: str) -> MissionRunResult:
+        """Stop an unfinished mission and append one terminal event.
+
+        This records an operational stop without changing the simulated
+        vehicle state or advancing the simulation clock.
+        """
+        if not self._started:
+            raise RuntimeError("Call start() before stop()")
+        if not reason.strip():
+            raise ValueError("reason must be a non-empty string")
+        if self.finished:
+            return self.result()
+
+        self._completion_reason = reason
+        self._stopped = True
+        self.events.emit(
+            self.clock.t,
+            "mission_stopped",
+            reason=reason,
+            phase=self.fsm.phase.name,
+        )
+        return self.result()
 
     def _capture_agent_local_states(self) -> None:
         """Capture agent-facing snapshots from reported telemetry only."""
@@ -409,15 +433,10 @@ class MissionLoop:
             self.step()
 
         if not self.finished:
-            self._completion_reason = (
+            reason = (
                 "step_limit"
                 if max_steps is not None and max_steps < time_limit_steps
                 else "time_limit"
             )
-            self.events.emit(
-                self.clock.t,
-                "mission_stopped",
-                reason=self._completion_reason,
-                phase=self.fsm.phase.name,
-            )
+            self.stop(reason)
         return self.result()
