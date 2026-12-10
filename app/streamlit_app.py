@@ -72,7 +72,7 @@ def run_mission(seed: int, sample_every: int) -> dict:
     capture()
     max_steps = max(1, math.ceil(mission_cfg.time_limit_s / loop.clock.dt))
     while not loop.finished and loop.clock.step < max_steps:
-        loop.step()
+        loop.advance()
         if loop.clock.step % sample_every == 0 or loop.finished:
             capture()
 
