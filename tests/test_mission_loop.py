@@ -42,6 +42,7 @@ def test_mission_loop_same_seed_same_event_hash() -> None:
     assert first.completion_reason == "step_limit"
     assert first.event_chain_valid
     assert second.event_chain_valid
+    assert loop_event_kinds(_make_loop(seed=17)) == []
 
 
 def test_step_and_advance_preserve_identical_simulation_results() -> None:

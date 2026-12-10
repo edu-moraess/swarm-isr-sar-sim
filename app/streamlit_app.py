@@ -150,6 +150,7 @@ def run_mission(seed: int, sample_every: int) -> dict:
 
     if not loop.finished:
         loop.stop("time_limit")
+        capture()
 
     result = loop.result()
     return {
