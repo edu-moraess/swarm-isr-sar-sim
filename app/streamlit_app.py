@@ -50,8 +50,6 @@ def run_mission(seed: int, sample_every: int) -> dict:
     def capture():
         for d in loop.drones:
             p=d.position.copy()
-            dist[d.id]+=float(np.linalg.norm(p[:2]-prev[d.id][:2]))
-            prev[d.id]=p
             s=tracks[d.id]
             for key,val in (("x",p[0]),("y",p[1]),("z",p[2]),
                 ("battery",d.battery_pct),("distance",dist[d.id]),
@@ -72,6 +70,10 @@ def run_mission(seed: int, sample_every: int) -> dict:
     limit=max(1,math.ceil(mc.time_limit_s/loop.clock.dt))
     while not loop.finished and loop.clock.step<limit:
         loop.advance()
+        for d in loop.drones:
+            p=d.position.copy()
+            dist[d.id]+=float(np.linalg.norm(p[:2]-prev[d.id][:2]))
+            prev[d.id]=p
         if loop.clock.step%sample_every==0 or loop.finished: capture()
     result=loop.result()
     return {"tracks":tracks,"timeline":tl,"masks":masks,"free":free,
