@@ -44,6 +44,50 @@ def test_mission_loop_same_seed_same_event_hash() -> None:
     assert second.event_chain_valid
 
 
+def test_step_and_advance_preserve_identical_simulation_results() -> None:
+    stepped = _make_loop(seed=42)
+    advanced = _make_loop(seed=42)
+    stepped.start()
+    advanced.start()
+
+    for _ in range(25):
+        stepped.step()
+        advanced.advance()
+
+    stepped_result = stepped.result()
+    advanced_result = advanced.result()
+
+    assert stepped_result == advanced_result
+    assert stepped.events.sha256() == advanced.events.sha256()
+    assert stepped.events.verify_chain()
+    assert advanced.events.verify_chain()
+    for stepped_drone, advanced_drone in zip(
+        stepped.drones,
+        advanced.drones,
+        strict=True,
+    ):
+        assert tuple(stepped_drone.position) == tuple(advanced_drone.position)
+        assert stepped_drone.battery_pct == advanced_drone.battery_pct
+
+
+def test_manual_stop_records_one_terminal_event_without_advancing() -> None:
+    loop = _make_loop(seed=42)
+    loop.start()
+    loop.advance()
+    stopped_at_step = loop.clock.step
+
+    result = loop.stop("time_limit")
+
+    assert loop.finished
+    assert loop.clock.step == stopped_at_step
+    assert result.completion_reason == "time_limit"
+    assert not result.completed
+    assert loop.events.events[-1].kind == "mission_stopped"
+    assert loop.events.events[-1].payload["reason"] == "time_limit"
+    assert sum(event.kind == "mission_stopped" for event in loop.events.events) == 1
+    assert result.event_chain_valid
+
+
 def test_mission_loop_completes_full_lifecycle() -> None:
     loop = _make_loop()
     result = loop.run()
