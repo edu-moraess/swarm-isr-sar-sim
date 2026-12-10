@@ -293,12 +293,16 @@ class MissionLoop:
             pad_spacing_m=max(3.0, min(6.0, self.swarm_config.formation.spacing_m * 0.25)),
         )
 
-    def step(self) -> MissionRunResult:
-        """Advance exactly one fixed simulation step."""
+    def advance(self) -> None:
+        """Advance one fixed simulation step without building an integrity summary.
+
+        Use this in high-throughput loops and call result() once when finished.
+        The public step() method below retains its original summary-returning API.
+        """
         if not self._started:
-            raise RuntimeError("Call start() or run() before step()")
+            raise RuntimeError("Call start() or run() before advance()")
         if self.finished:
-            return self.result()
+            return
 
         t = self.clock.tick()
         self.world.update_wind(self.clock.dt)
@@ -356,6 +360,10 @@ class MissionLoop:
             phase=self.fsm.phase.name,
             observed_cells=len(self.observed_cells),
         )
+
+    def step(self) -> MissionRunResult:
+        """Advance exactly one fixed simulation step and return its summary."""
+        self.advance()
         return self.result()
 
     def _coverage_pct(self) -> float:

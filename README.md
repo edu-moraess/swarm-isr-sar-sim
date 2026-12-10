@@ -99,3 +99,31 @@ Consulte [docs/ETHICS.md](docs/ETHICS.md) e [docs/UNVERIFIED.md](docs/UNVERIFIED
 ## Licença
 
 MIT © 2026 Eduardo Moraes
+
+## Interactive Mission Control (Streamlit)
+
+A read-only interactive dashboard is available in `app/streamlit_app.py`. It executes the
+real deterministic Python `MissionLoop`, captures sampled telemetry for each drone, and
+renders an animated top-down replay with per-drone identification, trails, altitude,
+battery, mission phase, coverage and event-chain status.
+
+### Run locally
+
+```bash
+python -m pip install -r requirements.txt
+streamlit run app/streamlit_app.py
+```
+
+The sidebar allows changing the random seed and telemetry sampling interval. The map includes
+Play/Pause controls and a timeline scrubber; the Streamlit controls provide a selected-frame
+telemetry table and individual-drone focus. The dashboard does not modify mission dynamics.
+
+### Streamlit Community Cloud
+
+Create a new app using this repository and branch, set the main file path to
+`app/streamlit_app.py`, and use `requirements.txt` for dependencies.
+
+**Interpretation limits:** this is a visualization of a synthetic software simulation.
+It does not connect to real aircraft or live telemetry. The map is a top-down projection;
+it does not demonstrate real-world sensing, target detection, RF behavior, or a collision
+avoidance guarantee.
