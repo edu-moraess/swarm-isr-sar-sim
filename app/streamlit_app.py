@@ -180,11 +180,26 @@ with st.sidebar:
     st.header("Mission controls")
     seed=st.number_input("Random seed",0,999999,42,1)
     sample=st.select_slider("Telemetry sampling",options=[5,10,20,40],value=10)
-    if st.button("Run / regenerate mission",type="primary",use_container_width=True):
-        run_mission.clear(); st.rerun()
-    st.caption("Replay is read-only. Metrics are derived from MissionLoop.")
-with st.spinner("Running deterministic mission and collecting analytics..."):
-    mission=run_mission(int(seed),int(sample))
+    start_clicked = st.button("Start mission",type="primary",use_container_width=True)
+    restart_clicked = st.button("Restart / regenerate",use_container_width=True)
+    st.caption("A missão só começa quando você aciona Start. Replay e métricas são somente leitura.")
+
+if "mission_data" not in st.session_state:
+    st.session_state.mission_data = None
+
+if restart_clicked:
+    st.session_state.mission_data = None
+    run_mission.clear()
+
+if start_clicked or restart_clicked:
+    with st.spinner("Running deterministic mission and collecting analytics..."):
+        st.session_state.mission_data = run_mission(int(seed),int(sample))
+
+mission = st.session_state.mission_data
+if mission is None:
+    st.info("Configure a seed e a amostragem na barra lateral. Clique em **Start mission** para iniciar a simulação.")
+    st.stop()
+
 tl=mission["timeline"]; count=len(tl["time"])
 idx=st.slider("Mission replay position",0,max(0,count-1),0,
               help="Synchronizes map and current-state indicators.")
