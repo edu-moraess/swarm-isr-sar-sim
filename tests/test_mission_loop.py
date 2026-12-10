@@ -34,15 +34,21 @@ def _make_loop(seed: int = 7) -> MissionLoop:
 
 
 def test_mission_loop_same_seed_same_event_hash() -> None:
-    first = _make_loop(seed=17).run(max_steps=25)
-    second = _make_loop(seed=17).run(max_steps=25)
+    first_loop = _make_loop(seed=17)
+    second_loop = _make_loop(seed=17)
+    first = first_loop.run(max_steps=25)
+    second = second_loop.run(max_steps=25)
 
     assert first.event_sha256 == second.event_sha256
     assert first.steps == second.steps == 25
     assert first.completion_reason == "step_limit"
     assert first.event_chain_valid
     assert second.event_chain_valid
-    assert loop_event_kinds(_make_loop(seed=17)) == []
+    assert first_loop.events.events[-1].kind == "mission_stopped"
+    assert second_loop.events.events[-1].kind == "mission_stopped"
+    assert sum(
+        event.kind == "mission_stopped" for event in first_loop.events.events
+    ) == 1
 
 
 def test_step_and_advance_preserve_identical_simulation_results() -> None:
